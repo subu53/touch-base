@@ -72,6 +72,10 @@ npm run build      # dist/ (web) and dist-ext/ (extension)
 - The extension asks for no access to linkedin.com and injects nothing into any page. It receives only the text you highlight, when you pick the menu item.
 - Pasted post text is rendered as text, never as HTML.
 
+## Privacy
+
+Privacy policy: https://subu53.github.io/touch-base/privacy.html
+
 ## Licence
 
 Apache-2.0. Built by Esubu Tech.
