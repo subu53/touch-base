@@ -1,0 +1,76 @@
+import { useState } from 'react';
+import { db } from '../core/db';
+import type { LlmCall } from '../core/types';
+import { Ledger } from './Ledger';
+import { SettingsView } from './SettingsView';
+import { Studio } from './Studio';
+import { SHELL, useLive, useSettings, useVault } from './state';
+
+type Tab = 'studio' | 'ledger' | 'usage' | 'settings';
+
+export function App() {
+  const settings = useSettings();
+  const [vault] = useVault();
+  const [tab, setTab] = useState<Tab>('studio');
+  if (!settings) return <div className="pad muted">Loading…</div>;
+
+  return (
+    <div className={`app ${SHELL}`}>
+      <header>
+        <div className="brand">touch-base</div>
+        <nav>
+          {(['studio', 'ledger', 'usage', 'settings'] as Tab[]).map((t) => (
+            <button key={t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>
+              {t === 'studio' ? 'Draft' : t[0].toUpperCase() + t.slice(1)}
+              {t === 'settings' && vault !== 'open' && <span className="dot" title="Keys locked or missing" />}
+            </button>
+          ))}
+        </nav>
+      </header>
+      <main>
+        {tab === 'studio' && <Studio settings={settings} onNeedKeys={() => setTab('settings')} />}
+        {tab === 'ledger' && <Ledger settings={settings} />}
+        {tab === 'usage' && <Usage />}
+        {tab === 'settings' && <SettingsView settings={settings} />}
+      </main>
+      <footer className="muted">You post on LinkedIn yourself. touch-base never reads or acts on LinkedIn for you.</footer>
+    </div>
+  );
+}
+
+function Usage() {
+  const calls = useLive(() => db.calls.orderBy('at').reverse().limit(200).toArray(), [], [] as LlmCall[]);
+  const day = Date.now() - 86_400_000;
+  const month = Date.now() - 30 * 86_400_000;
+  const sum = (from: number) => calls.filter((c) => c.at > from && c.ok).reduce(
+    (a, c) => ({ n: a.n + 1, tin: a.tin + c.inTokens, tout: a.tout + c.outTokens, usd: a.usd + c.costUsd }),
+    { n: 0, tin: 0, tout: 0, usd: 0 },
+  );
+  const d = sum(day);
+  const m = sum(month);
+  return (
+    <div className="stack">
+      <div className="grid3">
+        <div className="stat"><div className="muted">Calls, 24h</div><b>{d.n}</b></div>
+        <div className="stat"><div className="muted">Tokens, 24h</div><b>{(d.tin + d.tout).toLocaleString()}</b></div>
+        <div className="stat"><div className="muted">Spend, 30d</div><b>${m.usd.toFixed(4)}</b></div>
+      </div>
+      <p className="muted">Spend shows once you enter model prices in Settings.</p>
+      <table>
+        <thead><tr><th>When</th><th>Task</th><th>Model</th><th>Tokens</th><th>ms</th><th></th></tr></thead>
+        <tbody>
+          {calls.map((c) => (
+            <tr key={c.id} title={c.error ?? ''}>
+              <td>{new Date(c.at).toLocaleString()}</td>
+              <td>{c.task}</td>
+              <td>{c.provider}/{c.model}</td>
+              <td>{c.inTokens}+{c.outTokens}</td>
+              <td>{c.ms}</td>
+              <td>{c.ok ? 'ok' : 'failed'}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
