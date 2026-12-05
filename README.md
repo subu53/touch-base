@@ -78,4 +78,16 @@ Privacy policy: https://subu53.github.io/touch-base/privacy.html
 
 ## Licence
 
-Apache-2.0. Built by Esubu Tech.
+Apache-2.0.
+
+## Built by
+
+<img src="https://esubutech.online/sammy-subu.jpg" alt="Sammy Mutuku, founder of Esubu Tech" width="140" align="left" style="margin-right:16px" />
+
+**Sammy Mutuku**, founder of [Esubu Tech](https://esubutech.online/ai/), Nairobi.
+
+Sammy holds a BSc in Data Science from KCA University and is doing an MSc in Artificial Intelligence at the Open University of Kenya, with a focus on responsible and explainable AI. He trained in applied data science at WorldQuant University, interned as a research consultant at WorldQuant BRAIN, and serves as an AMLD Africa brand ambassador. Before data science he co-founded Soko Huru, a marketplace for over 2,500 Kenyan businesses.
+
+[LinkedIn](https://www.linkedin.com/in/samsubu) · [Esubu Tech AI](https://esubutech.online/ai/) · [GitHub](https://github.com/subu53)
+
+<br clear="left" />
