@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import { exportAll, importAll, uid } from '../core/db';
 import type { ProviderConfig, Receipt, Settings, Task } from '../core/types';
-import { lockVault, saveVault, unlockVault, updateSettings, useVault } from './state';
+import { complete } from '../core/llm/providers';
+import { cleanKey } from '../core/vault';
+import { setKey, updateSettings, useKeys } from './state';
 
 export function SettingsView({ settings }: { settings: Settings }) {
   return (
@@ -15,66 +17,22 @@ export function SettingsView({ settings }: { settings: Settings }) {
 }
 
 function Keys({ settings }: { settings: Settings }) {
-  const [state, keys] = useVault();
-  const [pass, setPass] = useState('');
-  const [draftKeys, setDraftKeys] = useState<Record<string, string>>({});
-  const [msg, setMsg] = useState('');
+  const keys = useKeys();
   const [routes, setRoutes] = useState(() => routeText(settings));
-
-  useEffect(() => setDraftKeys(keys), [state]);
   useEffect(() => setRoutes(routeText(settings)), [settings.routes]);
+  if (!keys) return null;
 
   const editProvider = (id: string, patch: Partial<ProviderConfig>) =>
     updateSettings((s) => ({ ...s, providers: s.providers.map((p) => (p.id === id ? { ...p, ...patch } : p)) }));
-
-  if (state === 'loading') return null;
-
-  if (state === 'locked') {
-    return (
-      <section>
-        <h3>API keys</h3>
-        <p className="muted">Your keys are encrypted on this device. Enter your passphrase to unlock them.</p>
-        <div className="row">
-          <input type="password" value={pass} onChange={(e) => setPass(e.target.value)} placeholder="Passphrase" autoComplete="current-password"
-            onKeyDown={(e) => e.key === 'Enter' && unlockVault(pass).then(() => setMsg('')).catch((er) => setMsg(er.message))} />
-          <button className="primary" onClick={() => unlockVault(pass).then(() => setMsg('')).catch((er) => setMsg(er.message))}>Unlock</button>
-        </div>
-        {msg && <div className="error">{msg}</div>}
-      </section>
-    );
-  }
+  const price = (v: string) => (v === '' || Number(v) < 0 ? undefined : Number(v));
 
   return (
     <section>
-      <h3>API keys and models</h3>
-      <p className="muted">Keys never leave this device except to the provider you call. They are encrypted with your passphrase.</p>
+      <h3>API keys</h3>
+      <p className="muted">Paste a key and click Save. Click Test to check it with one tiny call. Keys are encrypted on this device and only go to the provider you call.</p>
       {settings.providers.map((p) => (
-        <div key={p.id} className="provider">
-          <b>{p.label}</b>
-          <input type="password" autoComplete="off" value={draftKeys[p.id] ?? ''} placeholder="API key"
-            onChange={(e) => setDraftKeys({ ...draftKeys, [p.id]: e.target.value })} />
-          <div className="row">
-            <input value={p.model} onChange={(e) => editProvider(p.id, { model: e.target.value })} title="Model" />
-            <input className="num" type="number" step="0.01" value={p.priceInPerM ?? ''} placeholder="$ in/M" title="Price per million input tokens, USD"
-              onChange={(e) => editProvider(p.id, { priceInPerM: e.target.value === '' ? undefined : Number(e.target.value) })} />
-            <input className="num" type="number" step="0.01" value={p.priceOutPerM ?? ''} placeholder="$ out/M" title="Price per million output tokens, USD"
-              onChange={(e) => editProvider(p.id, { priceOutPerM: e.target.value === '' ? undefined : Number(e.target.value) })} />
-          </div>
-        </div>
+        <ProviderRow key={p.id} p={p} saved={keys[p.id]} onEdit={editProvider} price={price} />
       ))}
-      <label>{state === 'none' ? 'Choose a passphrase (8+ characters)' : 'Passphrase to save changes'}
-        <input type="password" value={pass} onChange={(e) => setPass(e.target.value)} autoComplete="new-password" />
-      </label>
-      <div className="row">
-        <button className="primary" onClick={async () => {
-          if (pass.length < 8) return setMsg('Use a passphrase of 8 characters or more.');
-          await saveVault(draftKeys, pass);
-          setPass('');
-          setMsg('Keys saved and encrypted.');
-        }}>Save keys</button>
-        {state === 'open' && <button className="ghost" onClick={() => lockVault()}>Lock</button>}
-      </div>
-      {msg && <div className="note">{msg}</div>}
 
       <h4>Model routes</h4>
       <p className="muted">Provider ids in the order to try. The app moves to the next one on a missing key, rate limit or outage. Ids: {settings.providers.map((p) => p.id).join(', ')}</p>
@@ -85,6 +43,77 @@ function Keys({ settings }: { settings: Settings }) {
         </label>
       ))}
     </section>
+  );
+}
+
+function ProviderRow({ p, saved, onEdit, price }: {
+  p: ProviderConfig;
+  saved?: string;
+  onEdit: (id: string, patch: Partial<ProviderConfig>) => void;
+  price: (v: string) => number | undefined;
+}) {
+  const [value, setValue] = useState(saved ?? '');
+  const [show, setShow] = useState(false);
+  const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => setValue(saved ?? ''), [saved]);
+  const dirty = cleanKey(value) !== (saved ?? '');
+
+  async function save() {
+    try {
+      await setKey(p.id, value);
+      setStatus({ ok: true, text: cleanKey(value) ? 'Saved.' : 'Key removed.' });
+    } catch (e: any) {
+      setStatus({ ok: false, text: `Could not save: ${e?.message ?? e}` });
+    }
+  }
+
+  async function test() {
+    const k = cleanKey(value);
+    if (!k) return setStatus({ ok: false, text: 'Paste a key first.' });
+    setBusy(true);
+    setStatus(null);
+    const t0 = performance.now();
+    try {
+      await complete(p, k, [{ role: 'user', content: 'Reply with the single word OK.' }], 5);
+      if (dirty) await setKey(p.id, k);
+      setStatus({ ok: true, text: `Key works. ${p.model} answered in ${Math.round(performance.now() - t0)} ms.${dirty ? ' Saved.' : ''}` });
+    } catch (e: any) {
+      setStatus({ ok: false, text: e?.message ?? String(e) });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="provider">
+      <div className="row between-static"><b>{p.label}</b>{saved && <span className="tag ok">key saved</span>}</div>
+      <div className="row nowrap">
+        <input className={show ? '' : 'masked'} type="text" value={value} placeholder="Paste API key"
+          autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false} data-1p-ignore data-lpignore="true"
+          onChange={(e) => setValue(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && save()} />
+        <button className="ghost" onClick={() => setShow(!show)}>{show ? 'Hide' : 'Show'}</button>
+      </div>
+      <div className="row">
+        <button className={dirty ? 'primary' : ''} onClick={save}>Save</button>
+        <button onClick={test} disabled={busy}>{busy ? 'Testing…' : 'Test'}</button>
+      </div>
+      {status && <div className={status.ok ? 'note' : 'error'}>{status.text}</div>}
+      <details>
+        <summary>Model and prices</summary>
+        <label>Model<input value={p.model} onChange={(e) => onEdit(p.id, { model: e.target.value.trim() })} /></label>
+        <div className="row">
+          <label>USD per 1M input tokens
+            <input className="num" type="number" min={0} step="0.01" value={p.priceInPerM ?? ''} onWheel={(e) => e.currentTarget.blur()}
+              onChange={(e) => onEdit(p.id, { priceInPerM: price(e.target.value) })} />
+          </label>
+          <label>USD per 1M output tokens
+            <input className="num" type="number" min={0} step="0.01" value={p.priceOutPerM ?? ''} onWheel={(e) => e.currentTarget.blur()}
+              onChange={(e) => onEdit(p.id, { priceOutPerM: price(e.target.value) })} />
+          </label>
+        </div>
+      </details>
+    </div>
   );
 }
 
@@ -117,7 +146,7 @@ function Voice({ settings }: { settings: Settings }) {
         }} />
       </label>
       <label>Use a receipt in one comment out of every
-        <input className="num" type="number" min={1} value={v.receiptEvery} onChange={(e) => set({ receiptEvery: Math.max(1, Number(e.target.value)) })} />
+        <input className="num" type="number" min={1} onWheel={(e) => e.currentTarget.blur()} value={v.receiptEvery} onChange={(e) => set({ receiptEvery: Math.max(1, Number(e.target.value)) })} />
       </label>
       <label>Banned words and phrases (comma separated)
         <textarea rows={4} defaultValue={v.bannedWords.join(', ')} onBlur={(e) => set({ bannedWords: e.target.value.split(',').map((x) => x.trim()).filter(Boolean) })} />

@@ -11,7 +11,7 @@ type Mode = 'comment' | 'reply';
 
 const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ');
 
-export function Studio({ settings, onNeedKeys }: { settings: Settings; onNeedKeys: () => void }) {
+export function Studio({ settings }: { settings: Settings }) {
   const [mode, setMode] = useState<Mode>('comment');
   const [author, setAuthor] = useState('');
   const [profileUrl, setProfileUrl] = useState('');
@@ -83,7 +83,9 @@ export function Studio({ settings, onNeedKeys }: { settings: Settings; onNeedKey
     if (!author.trim() || !post.trim()) return setError('Add the author name and the post text.');
     if (mode === 'reply' && !theirReply.trim()) return setError("Paste the author's reply to you.");
     const route = settings.routes[mode];
-    if (!route.some((id) => getKey(id))) return onNeedKeys();
+    if (!route.some((id) => getKey(id))) {
+      return setError(`No API key saved for this route (${route.join(', ')}). Open Settings, paste your key, click Save, then Test.`);
+    }
     setBusy(true);
     setVariants([]);
     try {

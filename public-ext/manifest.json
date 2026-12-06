@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "touch-base",
   "short_name": "touch-base",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Draft LinkedIn comments in your voice and track every touch. Your keys, your data, your hands on the post button.",
   "minimum_chrome_version": "116",
   "action": { "default_title": "Open touch-base" },

@@ -4,13 +4,14 @@ import type { LlmCall } from '../core/types';
 import { Ledger } from './Ledger';
 import { SettingsView } from './SettingsView';
 import { Studio } from './Studio';
-import { SHELL, useLive, useSettings, useVault } from './state';
+import { SHELL, useKeys, useLive, useSettings } from './state';
 
 type Tab = 'studio' | 'ledger' | 'usage' | 'settings';
 
 export function App() {
   const settings = useSettings();
-  const [vault] = useVault();
+  const keys = useKeys();
+  const hasKey = !!keys && Object.keys(keys).length > 0;
   const [tab, setTab] = useState<Tab>('studio');
   if (!settings) return <div className="pad muted">Loading…</div>;
 
@@ -22,13 +23,13 @@ export function App() {
           {(['studio', 'ledger', 'usage', 'settings'] as Tab[]).map((t) => (
             <button key={t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>
               {t === 'studio' ? 'Draft' : t[0].toUpperCase() + t.slice(1)}
-              {t === 'settings' && vault !== 'open' && <span className="dot" title="Keys locked or missing" />}
+              {t === 'settings' && keys && !hasKey && <span className="dot" title="Add an API key" />}
             </button>
           ))}
         </nav>
       </header>
       <main>
-        {tab === 'studio' && <Studio settings={settings} onNeedKeys={() => setTab('settings')} />}
+        {tab === 'studio' && <Studio settings={settings} />}
         {tab === 'ledger' && <Ledger settings={settings} />}
         {tab === 'usage' && <Usage />}
         {tab === 'settings' && <SettingsView settings={settings} />}

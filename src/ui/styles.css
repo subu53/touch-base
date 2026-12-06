@@ -91,3 +91,6 @@ table { width: 100%; border-collapse: collapse; font-size: 12px; }
 th, td { text-align: left; padding: 5px 4px; border-bottom: 1px solid var(--line); }
 a { color: var(--pine); }
 @media (prefers-reduced-motion: no-preference) { button { transition: background 0.15s; } }
+.masked { -webkit-text-security: disc; text-security: disc; font-family: monospace; }
+.row.nowrap { flex-wrap: nowrap; }
+.between-static { justify-content: space-between; }

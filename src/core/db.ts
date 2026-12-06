@@ -42,8 +42,11 @@ export async function loadSettings(): Promise<Settings> {
   };
 }
 
+const nonNeg = (n?: number) => (typeof n === 'number' && n >= 0 ? n : undefined);
+
 function mergeProviders(saved?: Settings['providers']): Settings['providers'] {
   if (!saved?.length) return DEFAULT_SETTINGS.providers;
+  saved = saved.map((p) => ({ ...p, priceInPerM: nonNeg(p.priceInPerM), priceOutPerM: nonNeg(p.priceOutPerM) }));
   const ids = new Set(saved.map((p) => p.id));
   return [...saved, ...DEFAULT_SETTINGS.providers.filter((p) => !ids.has(p.id))];
 }
@@ -82,7 +85,7 @@ export async function findOrCreatePost(personId: string, text: string, url?: str
 
 export async function exportAll(): Promise<string> {
   const [people, posts, touches, kv] = await Promise.all([
-    db.people.toArray(), db.posts.toArray(), db.touches.toArray(), db.kv.where('key').notEqual('vault').toArray(),
+    db.people.toArray(), db.posts.toArray(), db.touches.toArray(), db.kv.where('key').noneOf(['vault', 'keys', 'deviceKey']).toArray(),
   ]);
   return JSON.stringify({ app: 'touch-base', version: 1, exportedAt: new Date().toISOString(), people, posts, touches, kv }, null, 2);
 }
@@ -94,7 +97,7 @@ export async function importAll(json: string): Promise<void> {
     if (data.people) await db.people.bulkPut(data.people);
     if (data.posts) await db.posts.bulkPut(data.posts);
     if (data.touches) await db.touches.bulkPut(data.touches);
-    if (data.kv) await db.kv.bulkPut(data.kv.filter((r: KV) => r.key !== 'vault'));
+    if (data.kv) await db.kv.bulkPut(data.kv.filter((r: KV) => !['vault', 'keys', 'deviceKey'].includes(r.key)));
     if (data.settings) await db.kv.put({ key: 'settings', value: data.settings });
   });
 }

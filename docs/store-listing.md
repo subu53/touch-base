@@ -25,7 +25,7 @@ What it tracks for you:
 - A "Due today" list of who to touch next
 - Usage and cost per draft
 
-Bring your own AI key: DeepSeek, Google Gemini, OpenRouter, OpenAI or Anthropic. Keys are encrypted on your device with your passphrase. Your people, posts and notes stay in your browser. No account, no server, no tracking.
+Bring your own AI key: DeepSeek, Google Gemini, OpenRouter, OpenAI or Anthropic. Keys are encrypted on your device. Your people, posts and notes stay in your browser. No account, no server, no tracking.
 
 Open source under Apache-2.0: https://github.com/subu53/touch-base
 
@@ -43,7 +43,7 @@ Draft LinkedIn comments and replies in the user's own voice from text the user h
 Permission justifications:
 - sidePanel: The whole interface runs in Chrome's side panel so the user drafts next to the post they are reading.
 - contextMenus: Adds one right-click item, "Draft a comment with touch-base", which passes the text the user highlighted to the side panel.
-- storage: Holds the text passed from the right-click menu and the unlocked API keys in session storage, which clears when Chrome closes.
+- storage: Holds the text passed from the right-click menu in session storage, which clears when Chrome closes.
 - Host permissions (api.deepseek.com, generativelanguage.googleapis.com, openrouter.ai, api.openai.com, api.anthropic.com): The extension sends drafting requests to the AI provider the user chose, using the user's own API key. It has no access to any other site.
 
 Remote code: No, I am not using remote code.

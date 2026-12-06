@@ -1,44 +1,30 @@
-// API keys, encrypted at rest with a passphrase (PBKDF2 -> AES-GCM, WebCrypto).
-// Unlocked keys live in memory only. Closing the app locks them again.
+// API keys, encrypted at rest with AES-GCM under a device key.
+// The device key is a non-extractable WebCrypto key kept in IndexedDB: scripts on this
+// origin use it, but nobody copies it out of the browser, and exported backups never hold it.
 
-export interface SealedVault {
-  salt: string;
+export interface Sealed {
   iv: string;
   data: string;
 }
 
-const ITERATIONS = 310_000;
 const enc = new TextEncoder();
 const dec = new TextDecoder();
-
 const b64 = (buf: ArrayBuffer | Uint8Array) => btoa(String.fromCharCode(...new Uint8Array(buf)));
 const unb64 = (s: string): Uint8Array<ArrayBuffer> => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 
-async function deriveKey(passphrase: string, salt: Uint8Array<ArrayBuffer>): Promise<CryptoKey> {
-  const base = await crypto.subtle.importKey('raw', enc.encode(passphrase), 'PBKDF2', false, ['deriveKey']);
-  return crypto.subtle.deriveKey(
-    { name: 'PBKDF2', salt, iterations: ITERATIONS, hash: 'SHA-256' },
-    base,
-    { name: 'AES-GCM', length: 256 },
-    false,
-    ['encrypt', 'decrypt'],
-  );
-}
+export const newDeviceKey = () =>
+  crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']) as Promise<CryptoKey>;
 
-export async function seal(keys: Record<string, string>, passphrase: string): Promise<SealedVault> {
-  const salt = crypto.getRandomValues(new Uint8Array(16));
+export async function seal(keys: Record<string, string>, key: CryptoKey): Promise<Sealed> {
   const iv = crypto.getRandomValues(new Uint8Array(12));
-  const key = await deriveKey(passphrase, salt);
   const data = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, enc.encode(JSON.stringify(keys)));
-  return { salt: b64(salt), iv: b64(iv), data: b64(data) };
+  return { iv: b64(iv), data: b64(data) };
 }
 
-export async function unseal(v: SealedVault, passphrase: string): Promise<Record<string, string>> {
-  const key = await deriveKey(passphrase, unb64(v.salt));
-  try {
-    const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(v.iv) }, key, unb64(v.data));
-    return JSON.parse(dec.decode(plain));
-  } catch {
-    throw new Error('Wrong passphrase.');
-  }
+export async function unseal(s: Sealed, key: CryptoKey): Promise<Record<string, string>> {
+  const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(s.iv) }, key, unb64(s.data));
+  return JSON.parse(dec.decode(plain));
 }
+
+/** Strips spaces, line breaks and quotes picked up when copying a key. */
+export const cleanKey = (k: string) => k.replace(/[\s"'`]/g, '');

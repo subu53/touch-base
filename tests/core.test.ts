@@ -3,7 +3,7 @@ import { DEFAULT_SETTINGS } from '../src/core/defaults';
 import { lint, hasErrors } from '../src/core/lint';
 import { cadenceStatus, connectionRequestDue, dueToday, pickReceipt, threadStatus } from '../src/core/rules';
 import { buildMessages, parseVariants } from '../src/core/draft';
-import { seal, unseal } from '../src/core/vault';
+import { cleanKey, newDeviceKey, seal, unseal } from '../src/core/vault';
 import { routeCompletion } from '../src/core/llm/router';
 import { ProviderError } from '../src/core/llm/providers';
 import type { Person, Post, Touch } from '../src/core/types';
@@ -114,10 +114,12 @@ describe('draft helpers', () => {
 });
 
 describe('vault', () => {
-  it('round-trips and rejects a wrong passphrase', async () => {
-    const sealed = await seal({ deepseek: 'sk-test' }, 'correct horse');
-    expect(await unseal(sealed, 'correct horse')).toEqual({ deepseek: 'sk-test' });
-    await expect(unseal(sealed, 'wrong')).rejects.toThrow('Wrong passphrase');
+  it('round-trips under a device key and cleans pasted keys', async () => {
+    const k = await newDeviceKey();
+    const sealed = await seal({ deepseek: 'sk-test' }, k);
+    expect(await unseal(sealed, k)).toEqual({ deepseek: 'sk-test' });
+    await expect(unseal(sealed, await newDeviceKey())).rejects.toThrow();
+    expect(cleanKey('  "sk-abc 123"\n')).toBe('sk-abc123');
   });
 });
 

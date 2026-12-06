@@ -1,7 +1,7 @@
 import { liveQuery } from 'dexie';
 import { useEffect, useState } from 'react';
 import { db, loadSettings, saveSettings } from '../core/db';
-import { unseal, seal, type SealedVault } from '../core/vault';
+import { cleanKey, newDeviceKey, seal, unseal, type Sealed } from '../core/vault';
 import type { Settings } from '../core/types';
 
 declare const __SHELL__: 'web' | 'extension';
@@ -45,58 +45,51 @@ export function useSettings(): Settings | null {
   return s;
 }
 
-// ---------- key vault ----------
-// Unlocked keys sit in memory. In the extension they also sit in chrome.storage.session,
-// which lives in memory and clears when Chrome closes.
-let unlocked: Record<string, string> | null = null;
-const vaultListeners = new Set<() => void>();
-const notifyVault = () => vaultListeners.forEach((l) => l());
+// ---------- keys ----------
+let keyCache: Record<string, string> | null = null;
+const keyListeners = new Set<() => void>();
 
-export const getKey = (id: string) => unlocked?.[id] || undefined;
+async function deviceKey(): Promise<CryptoKey> {
+  const row = await db.kv.get('deviceKey');
+  if (row?.value) return row.value as CryptoKey;
+  const k = await newDeviceKey();
+  await db.kv.put({ key: 'deviceKey', value: k });
+  return k;
+}
 
-export async function vaultState(): Promise<'none' | 'locked' | 'open'> {
-  if (unlocked) return 'open';
-  if (IS_EXT) {
-    const got = (await chrome.storage.session.get('keys')) as { keys?: Record<string, string> };
-    if (got.keys) {
-      unlocked = got.keys;
-      return 'open';
-    }
+export async function loadKeys(): Promise<Record<string, string>> {
+  if (keyCache) return keyCache;
+  const row = await db.kv.get('keys');
+  if (!row?.value) return (keyCache = {});
+  try {
+    keyCache = await unseal(row.value as Sealed, await deviceKey());
+  } catch {
+    keyCache = {};
   }
-  return (await db.kv.get('vault')) ? 'locked' : 'none';
+  return keyCache;
 }
 
-export async function unlockVault(passphrase: string): Promise<void> {
-  const row = await db.kv.get('vault');
-  if (!row) throw new Error('No saved keys yet.');
-  unlocked = await unseal(row.value as SealedVault, passphrase);
-  if (IS_EXT) await chrome.storage.session.set({ keys: unlocked });
-  notifyVault();
+export const getKey = (id: string) => keyCache?.[id] || undefined;
+
+export async function setKey(id: string, value: string): Promise<void> {
+  const keys = { ...(await loadKeys()) };
+  const v = cleanKey(value);
+  if (v) keys[id] = v;
+  else delete keys[id];
+  await db.kv.put({ key: 'keys', value: await seal(keys, await deviceKey()) });
+  keyCache = keys;
+  keyListeners.forEach((l) => l());
 }
 
-export async function saveVault(keys: Record<string, string>, passphrase: string): Promise<void> {
-  const clean = Object.fromEntries(Object.entries(keys).filter(([, v]) => v.trim()));
-  await db.kv.put({ key: 'vault', value: await seal(clean, passphrase) });
-  unlocked = clean;
-  if (IS_EXT) await chrome.storage.session.set({ keys: unlocked });
-  notifyVault();
-}
-
-export async function lockVault(): Promise<void> {
-  unlocked = null;
-  if (IS_EXT) await chrome.storage.session.remove('keys');
-  notifyVault();
-}
-
-export function useVault(): ['none' | 'locked' | 'open' | 'loading', Record<string, string>] {
-  const [state, setState] = useState<'none' | 'locked' | 'open' | 'loading'>('loading');
+export function useKeys(): Record<string, string> | null {
+  const [keys, setKeys] = useState<Record<string, string> | null>(keyCache);
   useEffect(() => {
-    const refresh = () => vaultState().then(setState);
-    vaultListeners.add(refresh);
+    const refresh = () => loadKeys().then((k) => setKeys({ ...k }));
+    keyListeners.add(refresh);
     refresh();
-    return () => void vaultListeners.delete(refresh);
+    return () => void keyListeners.delete(refresh);
   }, []);
-  return [state, unlocked ?? {}];
+  return keys;
 }
 
 export function copy(text: string) {

@@ -7,7 +7,7 @@ Runs in two shells from one codebase:
 - Web app (installable PWA): https://subu53.github.io/touch-base/
 - Chrome extension: a side panel next to LinkedIn, plus a right-click "Draft a comment" on any text you highlight.
 
-Bring your own LLM key. DeepSeek, Gemini, OpenRouter, OpenAI and Anthropic work out of the box. No server, no account, no tracking.
+Bring your own LLM key. DeepSeek, Gemini, OpenRouter, OpenAI and Anthropic work out of the box. Paste a key in Settings, click Save, then Test. No server, no account, no tracking.
 
 ## How a day runs
 
@@ -67,7 +67,7 @@ npm run build      # dist/ (web) and dist-ext/ (extension)
 ## Privacy and security
 
 - All data stays in your browser's IndexedDB. Export a backup from Settings.
-- API keys are encrypted at rest with your passphrase and unlocked into memory only.
+- API keys are encrypted at rest (AES-GCM) under a non-extractable device key, and backups never include them.
 - The web build ships a strict Content Security Policy: scripts from its own origin only, network calls to the five LLM providers only.
 - The extension asks for no access to linkedin.com and injects nothing into any page. It receives only the text you highlight, when you pick the menu item.
 - Pasted post text is rendered as text, never as HTML.

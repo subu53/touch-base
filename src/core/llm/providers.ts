@@ -53,7 +53,7 @@ async function post(url: string, headers: Record<string, string>, body: unknown)
   }
 }
 
-export async function complete(p: ProviderConfig, apiKey: string, messages: ChatMessage[]): Promise<Completion> {
+export async function complete(p: ProviderConfig, apiKey: string, messages: ChatMessage[], maxTokens = 1500): Promise<Completion> {
   if (p.kind === 'anthropic') {
     const system = messages.filter((m) => m.role === 'system').map((m) => m.content).join('\n\n');
     const data = await post(
@@ -65,7 +65,7 @@ export async function complete(p: ProviderConfig, apiKey: string, messages: Chat
       },
       {
         model: p.model,
-        max_tokens: 1500,
+        max_tokens: maxTokens,
         system,
         messages: messages.filter((m) => m.role !== 'system'),
       },
@@ -77,7 +77,7 @@ export async function complete(p: ProviderConfig, apiKey: string, messages: Chat
   const data = await post(
     `${p.baseUrl.replace(/\/$/, '')}/chat/completions`,
     { authorization: `Bearer ${apiKey}` },
-    { model: p.model, messages, temperature: 0.9, max_tokens: 1500 },
+    { model: p.model, messages, temperature: 0.9, max_tokens: maxTokens },
   );
   const text = data.choices?.[0]?.message?.content ?? '';
   if (!text) throw new ProviderError('Empty answer from the model.', true);
