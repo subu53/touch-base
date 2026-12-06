@@ -161,7 +161,7 @@ export function Studio({ settings }: { settings: Settings }) {
         <button className={mode === 'reply' ? 'on' : ''} onClick={() => setMode('reply')}>Reply to author</button>
       </div>
 
-      <label>Author name<input value={author} onChange={(e) => setAuthor(e.target.value)} placeholder="Sam Subu" list="people" /></label>
+      <label>Author name<input value={author} onChange={(e) => setAuthor(e.target.value)} list="people" /></label>
       <datalist id="people">{people.map((p) => <option key={p.id} value={p.name} />)}</datalist>
       <details>
         <summary>Links (optional)</summary>
