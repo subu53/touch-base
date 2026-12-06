@@ -28,3 +28,13 @@ export async function unseal(s: Sealed, key: CryptoKey): Promise<Record<string, 
 
 /** Strips spaces, line breaks and quotes picked up when copying a key. */
 export const cleanKey = (k: string) => k.replace(/[\s"'`]/g, '');
+
+/** Returns a reason when a pasted value is clearly not an API key, otherwise null. */
+export function keyProblem(providerId: string, raw: string): string | null {
+  const k = cleanKey(raw);
+  if (!k) return null;
+  if (/^https?:|:\/\/|\/$/.test(k)) return 'This looks like a web link, not an API key. Copy the key itself from your provider dashboard.';
+  if (k.length < 20) return 'Too short for an API key. Copy the whole key.';
+  if (providerId === 'deepseek' && !k.startsWith('sk-')) return 'DeepSeek keys start with "sk-". Copy it from platform.deepseek.com/api_keys.';
+  return null;
+}

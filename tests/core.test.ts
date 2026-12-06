@@ -3,7 +3,7 @@ import { DEFAULT_SETTINGS } from '../src/core/defaults';
 import { lint, hasErrors } from '../src/core/lint';
 import { cadenceStatus, connectionRequestDue, dueToday, pickReceipt, threadStatus } from '../src/core/rules';
 import { buildMessages, parseVariants } from '../src/core/draft';
-import { cleanKey, newDeviceKey, seal, unseal } from '../src/core/vault';
+import { cleanKey, keyProblem, newDeviceKey, seal, unseal } from '../src/core/vault';
 import { routeCompletion } from '../src/core/llm/router';
 import { ProviderError } from '../src/core/llm/providers';
 import type { Person, Post, Touch } from '../src/core/types';
@@ -120,6 +120,9 @@ describe('vault', () => {
     expect(await unseal(sealed, k)).toEqual({ deepseek: 'sk-test' });
     await expect(unseal(sealed, await newDeviceKey())).rejects.toThrow();
     expect(cleanKey('  "sk-abc 123"\n')).toBe('sk-abc123');
+    expect(keyProblem('deepseek', 'https://subu53.github.io/touch-base/')).toMatch(/web link/);
+    expect(keyProblem('deepseek', 'sk-' + 'x'.repeat(32))).toBeNull();
+    expect(keyProblem('deepseek', 'abc0123456789abcdef0123456789')).toMatch(/sk-/);
   });
 });
 

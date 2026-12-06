@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { exportAll, importAll, uid } from '../core/db';
 import type { ProviderConfig, Receipt, Settings, Task } from '../core/types';
 import { complete } from '../core/llm/providers';
-import { cleanKey } from '../core/vault';
+import { cleanKey, keyProblem } from '../core/vault';
 import { setKey, updateSettings, useKeys } from './state';
 
 export function SettingsView({ settings }: { settings: Settings }) {
@@ -60,6 +60,8 @@ function ProviderRow({ p, saved, onEdit, price }: {
   const dirty = cleanKey(value) !== (saved ?? '');
 
   async function save() {
+    const problem = keyProblem(p.id, value);
+    if (problem) return setStatus({ ok: false, text: problem });
     try {
       await setKey(p.id, value);
       setStatus({ ok: true, text: cleanKey(value) ? 'Saved.' : 'Key removed.' });
@@ -71,6 +73,8 @@ function ProviderRow({ p, saved, onEdit, price }: {
   async function test() {
     const k = cleanKey(value);
     if (!k) return setStatus({ ok: false, text: 'Paste a key first.' });
+    const problem = keyProblem(p.id, k);
+    if (problem) return setStatus({ ok: false, text: problem });
     setBusy(true);
     setStatus(null);
     const t0 = performance.now();
