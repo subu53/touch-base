@@ -25,7 +25,13 @@ export const DEFAULT_BANNED_PATTERNS = [
   '\\blet that sink in\\b',
   '\\bkey takeaway\\b',
   '#\\w+',
+  '\\bin today\'?s (fast-paced|digital)\\b',
+  '\\bat the end of the day\\b',
+  '\\bthis resonates\\b',
 ];
+
+// Starting prices in USD per 1M tokens, from the providers' public price pages. Providers change them, so every value stays editable.
+export const PRICES_NOTE = 'Starting prices. Check your provider page, they change.';
 
 export const DEFAULT_SETTINGS: Settings = {
   voice: {
@@ -35,6 +41,11 @@ export const DEFAULT_SETTINGS: Settings = {
     receipts: [],
     receiptEvery: 4,
     samples: [],
+    dna: null,
+    worldview: { building: '', opinions: '', experiences: '' },
+    bank: [],
+    edits: [],
+    editsReviewed: 0,
   },
   rules: {
     maxCommentsPerThread: 1,
@@ -42,11 +53,11 @@ export const DEFAULT_SETTINGS: Settings = {
     maxTouchesPerMonth: 3,
   },
   providers: [
-    { id: 'deepseek', label: 'DeepSeek', kind: 'openai', baseUrl: 'https://api.deepseek.com', model: 'deepseek-chat' },
-    { id: 'gemini', label: 'Google Gemini', kind: 'openai', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', model: 'gemini-2.5-flash' },
+    { id: 'deepseek', label: 'DeepSeek', kind: 'openai', baseUrl: 'https://api.deepseek.com', model: 'deepseek-chat', priceInPerM: 0.28, priceOutPerM: 0.42 },
+    { id: 'gemini', label: 'Google Gemini', kind: 'openai', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', model: 'gemini-2.5-flash', priceInPerM: 0.3, priceOutPerM: 2.5 },
     { id: 'openrouter', label: 'OpenRouter', kind: 'openai', baseUrl: 'https://openrouter.ai/api/v1', model: 'openrouter/auto' },
-    { id: 'openai', label: 'OpenAI', kind: 'openai', baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini' },
-    { id: 'anthropic', label: 'Anthropic', kind: 'anthropic', baseUrl: 'https://api.anthropic.com', model: 'claude-sonnet-4-5' },
+    { id: 'openai', label: 'OpenAI', kind: 'openai', baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini', priceInPerM: 0.15, priceOutPerM: 0.6 },
+    { id: 'anthropic', label: 'Anthropic', kind: 'anthropic', baseUrl: 'https://api.anthropic.com', model: 'claude-sonnet-4-5', priceInPerM: 3, priceOutPerM: 15 },
   ],
   routes: {
     comment: ['deepseek', 'gemini', 'openrouter'],

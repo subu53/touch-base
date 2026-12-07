@@ -19,6 +19,24 @@ export class ProviderError extends Error {
 
 const TIMEOUT_MS = 90_000;
 
+/** Turns a provider failure into a sentence the user acts on. The raw detail stays at the end for support. */
+export function explain(status: number, raw: string): string {
+  let detail = raw.slice(0, 200);
+  try {
+    const j = JSON.parse(raw);
+    detail = String(j.error?.message ?? j.message ?? j.error ?? detail).slice(0, 200);
+  } catch { /* keep raw */ }
+  const modelGone = /model|not.?found|does not exist|deprecat|decommission/i.test(detail);
+  let msg: string;
+  if (status === 401 || status === 403) msg = 'The provider rejected the API key. Paste it again in Settings and click Test.';
+  else if (status === 402) msg = 'Your provider account is out of credit. Top it up, or let the route fall back to the next provider.';
+  else if (status === 429) msg = 'Rate limit hit. Wait a minute, or add a second provider to the route as a fallback.';
+  else if ((status === 404 || status === 400) && modelGone) msg = 'This model name is unknown or retired. Change it in Settings under Model and prices.';
+  else if (status >= 500) msg = 'The provider is having an outage. touch-base tries the next provider on your route.';
+  else msg = `The provider refused the request (HTTP ${status}).`;
+  return `${msg}\nDetail: HTTP ${status} ${detail}`.trim();
+}
+
 async function post(url: string, headers: Record<string, string>, body: unknown): Promise<any> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
@@ -41,10 +59,8 @@ async function post(url: string, headers: Record<string, string>, body: unknown)
   }
   const raw = await res.text();
   if (!res.ok) {
-    const short = raw.slice(0, 300);
     const retryable = res.status === 429 || res.status >= 500;
-    const hint = res.status === 401 ? ' Check the API key.' : res.status === 402 ? ' Account has no balance.' : '';
-    throw new ProviderError(`HTTP ${res.status}.${hint} ${short}`, retryable, res.status);
+    throw new ProviderError(explain(res.status, raw), retryable, res.status);
   }
   try {
     return JSON.parse(raw);

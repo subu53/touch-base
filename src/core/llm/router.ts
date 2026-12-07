@@ -20,7 +20,7 @@ export function costOf(p: ProviderConfig, inTok: number, outTok: number): number
   return ((p.priceInPerM ?? 0) * inTok + (p.priceOutPerM ?? 0) * outTok) / 1_000_000;
 }
 
-/** Tries each provider on the route in order. Moves on when a provider has no key or fails with a retryable error. */
+/** Tries each provider on the route in order. Moves on when a provider has no key or fails for a provider-specific reason. */
 export async function routeCompletion(task: Task, messages: ChatMessage[], deps: RouterDeps): Promise<RouteResult> {
   const run = deps.completeFn ?? complete;
   const errors: string[] = [];
@@ -43,7 +43,8 @@ export async function routeCompletion(task: Task, messages: ChatMessage[], deps:
         ms: Math.round(performance.now() - t0), ok: false, error: msg, at: Date.now(),
       });
       errors.push(`${p.label}: ${msg}`);
-      if (e instanceof ProviderError && !e.retryable && e.status !== 401 && e.status !== 402) break;
+      // A bad request is the same on every provider. Anything else (key, credit, model, outage) is provider-specific, so fall back.
+      if (e instanceof ProviderError && e.status === 400 && !/model/i.test(msg)) break;
     }
   }
   if (!errors.length) throw new Error('No provider on this route has a key. Add one in Settings.');

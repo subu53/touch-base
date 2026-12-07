@@ -13,7 +13,11 @@ export interface LintIssue {
 export interface LintOptions {
   bannedWords: string[];
   bannedPatterns: string[];
+  /** Typical word count from the voice card. Drives the length check. */
+  dna?: { targetWords: number } | null;
 }
+
+export const DRIFT = 1.8;
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -59,6 +63,17 @@ export function lint(text: string, opts: LintOptions): LintIssue[] {
   const exclaims = (text.match(/!/g) || []).length;
   if (exclaims > 1) {
     issues.push({ rule: 'exclaim', message: `${exclaims} exclamation marks. Keep one at most.`, severity: 'warn' });
+  }
+
+  // Rhetorical triad: "X, Y and Z" built from short parallel items.
+  for (const m of text.matchAll(/\b(\w+(?: \w+)?), (\w+(?: \w+)?),? and (\w+(?: \w+)?)\b/g)) {
+    issues.push({ rule: 'triad', message: `Group of three: "${m[0]}". Two items or four read more human.`, severity: 'warn', match: m[0], index: m.index });
+  }
+
+  const n = text.trim().split(/\s+/).filter(Boolean).length;
+  const target = opts.dna?.targetWords ?? 0;
+  if (target >= 8 && n > target * DRIFT) {
+    issues.push({ rule: 'length', message: `${n} words. You usually write about ${target}. Cut it down.`, severity: 'warn' });
   }
 
   const sentences = splitSentences(text);

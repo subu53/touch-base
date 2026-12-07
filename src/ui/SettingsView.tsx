@@ -1,15 +1,17 @@
 import { useEffect, useState } from 'react';
-import { exportAll, importAll, uid } from '../core/db';
-import type { ProviderConfig, Receipt, Settings, Task } from '../core/types';
+import { exportAll, importAll } from '../core/db';
+import { PRICES_NOTE } from '../core/defaults';
+import type { ProviderConfig, Settings, Task } from '../core/types';
 import { complete } from '../core/llm/providers';
 import { cleanKey, keyProblem } from '../core/vault';
-import { setKey, updateSettings, useKeys } from './state';
+import { hasHost, IS_EXT, requestHost, setKey, updateSettings, useKeys } from './state';
+import { VoiceView } from './VoiceView';
 
 export function SettingsView({ settings }: { settings: Settings }) {
   return (
     <div className="stack">
       <Keys settings={settings} />
-      <Voice settings={settings} />
+      <VoiceView settings={settings} />
       <Rules settings={settings} />
       <Backup />
     </div>
@@ -29,7 +31,7 @@ function Keys({ settings }: { settings: Settings }) {
   return (
     <section>
       <h3>API keys</h3>
-      <p className="muted">Paste a key and click Save. Click Test to check it with one tiny call. Keys are encrypted on this device and only go to the provider you call.</p>
+      <p className="muted">Paste a key and click Save. Click Test to check it with one tiny call. Keys are encrypted on this device and only go to the provider you call.{IS_EXT && ' Chrome asks once per provider for permission to reach its API. touch-base reaches no other site.'}</p>
       {settings.providers.map((p) => (
         <ProviderRow key={p.id} p={p} saved={keys[p.id]} onEdit={editProvider} price={price} />
       ))}
@@ -56,12 +58,20 @@ function ProviderRow({ p, saved, onEdit, price }: {
   const [show, setShow] = useState(false);
   const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [access, setAccess] = useState<boolean | null>(null);
   useEffect(() => setValue(saved ?? ''), [saved]);
+  useEffect(() => { if (IS_EXT && saved) hasHost(p).then(setAccess); }, [saved, p]);
   const dirty = cleanKey(value) !== (saved ?? '');
 
   async function save() {
     const problem = keyProblem(p.id, value);
     if (problem) return setStatus({ ok: false, text: problem });
+    // Ask first, while the click still counts as a user gesture.
+    if (cleanKey(value)) {
+      const ok = await requestHost(p);
+      setAccess(ok);
+      if (!ok) return setStatus({ ok: false, text: `Chrome access to ${new URL(p.baseUrl).host} was not allowed. Click Save again and choose Allow.` });
+    }
     try {
       await setKey(p.id, value);
       setStatus({ ok: true, text: cleanKey(value) ? 'Saved.' : 'Key removed.' });
@@ -75,6 +85,9 @@ function ProviderRow({ p, saved, onEdit, price }: {
     if (!k) return setStatus({ ok: false, text: 'Paste a key first.' });
     const problem = keyProblem(p.id, k);
     if (problem) return setStatus({ ok: false, text: problem });
+    const ok = await requestHost(p);
+    setAccess(ok);
+    if (!ok) return setStatus({ ok: false, text: `Chrome access to ${new URL(p.baseUrl).host} was not allowed. Click Test again and choose Allow.` });
     setBusy(true);
     setStatus(null);
     const t0 = performance.now();
@@ -91,7 +104,7 @@ function ProviderRow({ p, saved, onEdit, price }: {
 
   return (
     <div className="provider">
-      <div className="row between-static"><b>{p.label}</b>{saved && <span className="tag ok">key saved</span>}</div>
+      <div className="row between-static"><b>{p.label}</b>{saved && <span className="tag ok">key saved</span>}{IS_EXT && saved && access === false && <span className="tag bad">needs Chrome access, click Save</span>}</div>
       <div className="row nowrap">
         <input className={show ? '' : 'masked'} type="text" value={value} placeholder="Paste API key"
           autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false} data-1p-ignore data-lpignore="true"
@@ -105,6 +118,7 @@ function ProviderRow({ p, saved, onEdit, price }: {
       {status && <div className={status.ok ? 'note' : 'error'}>{status.text}</div>}
       <details>
         <summary>Model and prices</summary>
+        <p className="muted">{PRICES_NOTE}</p>
         <label>Model<input value={p.model} onChange={(e) => onEdit(p.id, { model: e.target.value.trim() })} /></label>
         <div className="row">
           <label>USD per 1M input tokens
@@ -123,44 +137,6 @@ function ProviderRow({ p, saved, onEdit, price }: {
 
 const routeText = (s: Settings) =>
   Object.fromEntries(Object.entries(s.routes).map(([k, v]) => [k, v.join(', ')])) as Record<Task, string>;
-
-function Voice({ settings }: { settings: Settings }) {
-  const v = settings.voice;
-  const set = (patch: Partial<Settings['voice']>) => updateSettings((s) => ({ ...s, voice: { ...s.voice, ...patch } }));
-  const receiptsText = v.receipts.map((r) => `${r.label} | ${r.text}`).join('\n');
-  return (
-    <section>
-      <h3>Your voice</h3>
-      <label>Who you are and who you help
-        <textarea rows={4} defaultValue={v.about} onBlur={(e) => set({ about: e.target.value })}
-          placeholder="Data scientist in Nairobi. I build ML and AI agents for businesses. I write plainly and like specific numbers." />
-      </label>
-      <label>Examples of your own comments (one per line)
-        <textarea rows={4} defaultValue={v.samples.join('\n')} onBlur={(e) => set({ samples: e.target.value.split('\n').map((x) => x.trim()).filter(Boolean) })} />
-      </label>
-      <label>Receipts: pieces of your work, one per line as "label | short description"
-        <textarea rows={3} defaultValue={receiptsText} onBlur={(e) => {
-          const prev = new Map(v.receipts.map((r) => [r.label, r]));
-          const receipts: Receipt[] = e.target.value.split('\n').map((line) => {
-            const [label, ...rest] = line.split('|');
-            const l = label.trim();
-            return { id: prev.get(l)?.id ?? uid(), label: l, text: rest.join('|').trim() || l, lastUsed: prev.get(l)?.lastUsed };
-          }).filter((r) => r.label);
-          set({ receipts });
-        }} />
-      </label>
-      <label>Use a receipt in one comment out of every
-        <input className="num" type="number" min={1} onWheel={(e) => e.currentTarget.blur()} value={v.receiptEvery} onChange={(e) => set({ receiptEvery: Math.max(1, Number(e.target.value)) })} />
-      </label>
-      <label>Banned words and phrases (comma separated)
-        <textarea rows={4} defaultValue={v.bannedWords.join(', ')} onBlur={(e) => set({ bannedWords: e.target.value.split(',').map((x) => x.trim()).filter(Boolean) })} />
-      </label>
-      <label>Banned patterns (regular expressions, one per line)
-        <textarea rows={4} defaultValue={v.bannedPatterns.join('\n')} onBlur={(e) => set({ bannedPatterns: e.target.value.split('\n').map((x) => x.trim()).filter(Boolean) })} />
-      </label>
-    </section>
-  );
-}
 
 function Rules({ settings }: { settings: Settings }) {
   const r = settings.rules;
