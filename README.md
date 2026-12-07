@@ -17,6 +17,16 @@ Bring your own LLM key. DeepSeek, Gemini, OpenRouter, OpenAI and Anthropic work 
 4. Click "I posted this". The ledger records the touch.
 5. When the author replies, switch to "Reply to author", paste their reply, and draft. The app stops you at two replies per thread and queues a connection request.
 
+## Your voice, measured
+
+- **Voice card.** Measured habits from your own writing: typical length, sentence rhythm, openings, contractions, questions, plus habits you add. About 100 tokens per draft.
+- **Comment bank.** Your real comments, tagged by move. Each draft gets the three closest by keyword overlap, picked in the browser with no extra call.
+- **Learning from edits.** Rewrite a draft by 25% or more before posting and your version joins the bank. Untouched AI drafts never do, so the bank never fills with model text.
+- **Voice review.** Every 10 edits, one call reads your changes and proposes two or three habits. You accept or dismiss each one.
+- **Three moves.** Every comment comes as experience, question and respectful tension. A "your take" box turns touch-base into an editor of your idea.
+- **Warmth.** Drafts know where the relationship stands (first contact, seen, replied, connected) and what you noted about the person.
+- **Sample mode.** "Try a sample" shows the whole flow with no API key.
+
 ## The rules it enforces
 
 | Rule | Default | Where |

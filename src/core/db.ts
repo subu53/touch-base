@@ -1,5 +1,6 @@
 import Dexie, { type Table } from 'dexie';
 import { DEFAULT_SETTINGS } from './defaults';
+import { migrateVoice } from './voice';
 import type { LlmCall, Person, Post, Settings, Touch } from './types';
 
 interface KV {
@@ -35,7 +36,7 @@ export async function loadSettings(): Promise<Settings> {
   return {
     ...DEFAULT_SETTINGS,
     ...saved,
-    voice: { ...DEFAULT_SETTINGS.voice, ...(saved.voice ?? {}) },
+    voice: { ...DEFAULT_SETTINGS.voice, ...(saved.voice ?? {}), ...migrateVoice(saved.voice ?? {}) },
     rules: { ...DEFAULT_SETTINGS.rules, ...(saved.rules ?? {}) },
     routes: { ...DEFAULT_SETTINGS.routes, ...(saved.routes ?? {}) },
     providers: mergeProviders(saved.providers),
@@ -46,7 +47,16 @@ const nonNeg = (n?: number) => (typeof n === 'number' && n >= 0 ? n : undefined)
 
 function mergeProviders(saved?: Settings['providers']): Settings['providers'] {
   if (!saved?.length) return DEFAULT_SETTINGS.providers;
-  saved = saved.map((p) => ({ ...p, priceInPerM: nonNeg(p.priceInPerM), priceOutPerM: nonNeg(p.priceOutPerM) }));
+  const def = new Map(DEFAULT_SETTINGS.providers.map((p) => [p.id, p]));
+  saved = saved.map((p) => {
+    const d = def.get(p.id);
+    const sameModel = d && d.model === p.model;
+    return {
+      ...p,
+      priceInPerM: nonNeg(p.priceInPerM) ?? (sameModel ? d.priceInPerM : undefined),
+      priceOutPerM: nonNeg(p.priceOutPerM) ?? (sameModel ? d.priceOutPerM : undefined),
+    };
+  });
   const ids = new Set(saved.map((p) => p.id));
   return [...saved, ...DEFAULT_SETTINGS.providers.filter((p) => !ids.has(p.id))];
 }
@@ -83,16 +93,26 @@ export async function findOrCreatePost(personId: string, text: string, url?: str
   return post;
 }
 
+export const BACKUP_VERSION = 2;
+declare const __APP_VERSION__: string;
+const APP_VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : 'dev';
+
 export async function exportAll(): Promise<string> {
   const [people, posts, touches, kv] = await Promise.all([
     db.people.toArray(), db.posts.toArray(), db.touches.toArray(), db.kv.where('key').noneOf(['vault', 'keys', 'deviceKey']).toArray(),
   ]);
-  return JSON.stringify({ app: 'touch-base', version: 1, exportedAt: new Date().toISOString(), people, posts, touches, kv }, null, 2);
+  return JSON.stringify({ app: 'touch-base', version: BACKUP_VERSION, appVersion: APP_VERSION, exportedAt: new Date().toISOString(), people, posts, touches, kv }, null, 2);
 }
 
 export async function importAll(json: string): Promise<void> {
   const data = JSON.parse(json);
   if (data.app !== 'touch-base') throw new Error('This file is not a touch-base backup.');
+  if (typeof data.version === 'number' && data.version > BACKUP_VERSION) {
+    throw new Error('This backup comes from a newer touch-base. Update the app, then import again.');
+  }
+  for (const k of ['people', 'posts', 'touches', 'kv'] as const) {
+    if (data[k] !== undefined && !Array.isArray(data[k])) throw new Error(`Backup is damaged: "${k}" is not a list.`);
+  }
   await db.transaction('rw', [db.people, db.posts, db.touches, db.kv], async () => {
     if (data.people) await db.people.bulkPut(data.people);
     if (data.posts) await db.posts.bulkPut(data.posts);

@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import { db, findOrCreatePerson, findOrCreatePost, uid } from '../core/db';
-import { draft, type Variant } from '../core/draft';
+import { SAMPLE_AUTHOR, SAMPLE_DRAFTS, SAMPLE_POST } from '../core/calibrate';
+import { draft, lintVariants, MOVE_LABEL, type Variant } from '../core/draft';
 import { hasErrors, lint } from '../core/lint';
 import { routeCompletion } from '../core/llm/router';
 import { cadenceStatus, pickReceipt, threadStatus } from '../core/rules';
 import type { Settings, Touch, VoiceSettings } from '../core/types';
-import { IS_EXT, copy, getKey, updateSettings, useLive } from './state';
+import { recordEdit, warmthOf } from '../core/voice';
+import { IS_EXT, copy, ensureRouteAccess, getFlag, getKey, setFlag, updateSettings, useLive } from './state';
 
 type Mode = 'comment' | 'reply';
 
@@ -24,6 +26,13 @@ export function Studio({ settings }: { settings: Settings }) {
   const [error, setError] = useState('');
   const [note, setNote] = useState('');
   const [usedReceiptId, setUsedReceiptId] = useState<string | undefined>();
+  const [seed, setSeed] = useState('');
+  const [usedSeed, setUsedSeed] = useState(false);
+  const [sample, setSample] = useState(false);
+  const [onboard, setOnboard] = useState(false);
+
+  useEffect(() => { getFlag('onboarded').then((f) => setOnboard(!f)); }, []);
+  const closeOnboard = () => { setOnboard(false); setFlag('onboarded'); };
 
   const people = useLive(() => db.people.toArray(), [], []);
   const posts = useLive(() => db.posts.toArray(), [], []);
@@ -37,6 +46,7 @@ export function Studio({ settings }: { settings: Settings }) {
       if (!incoming?.text) return;
       setPost(incoming.text);
       setVariants([]);
+      setSample(false);
       setNote('Post text received from the page.');
       await chrome.storage.session.remove('incoming');
     };
@@ -62,6 +72,7 @@ export function Studio({ settings }: { settings: Settings }) {
 
   const thread = threadStatus(existingPost?.id, touches, settings.rules);
   const cadence = person ? cadenceStatus(person.id, existingPost?.id, touches, posts, settings.rules) : null;
+  const warmth = warmthOf(person, touches);
 
   // Prefill my comment when switching to reply mode on a known thread.
   useEffect(() => {
@@ -84,10 +95,14 @@ export function Studio({ settings }: { settings: Settings }) {
     if (mode === 'reply' && !theirReply.trim()) return setError("Paste the author's reply to you.");
     const route = settings.routes[mode];
     if (!route.some((id) => getKey(id))) {
-      return setError(`No API key saved for this route (${route.join(', ')}). Open Settings, paste your key, click Save, then Test.`);
+      return setError(`No API key saved for this route (${route.join(', ')}). Open Settings, paste your key, click Save, then Test. Or click "Try a sample" to see how it works first.`);
     }
+    const denied = await ensureRouteAccess(settings.providers, route);
+    const usable = route.filter((id) => getKey(id) && !denied.includes(settings.providers.find((p) => p.id === id)?.label ?? ''));
+    if (!usable.length) return setError(`Chrome needs your OK to reach ${denied.join(', ')}. Click Draft again and choose Allow.`);
     setBusy(true);
     setVariants([]);
+    setSample(false);
     try {
       const myComments = touches.filter((t) => t.type === 'comment');
       const receipt = mode === 'comment' ? pickReceipt(settings.voice.receipts, myComments, settings.voice.receiptEvery) : null;
@@ -101,10 +116,14 @@ export function Studio({ settings }: { settings: Settings }) {
           theirReply,
           receipt,
           repliesLeftAfterThis: settings.rules.maxRepliesPerThread - thread.replies - 1,
+          seed,
+          person,
+          warmth,
         },
         settings.voice,
-        async (messages) => (await routeCompletion(mode, messages, { providers: settings.providers, route, getKey, log: (c) => db.calls.add(c) })).text,
+        async (messages) => (await routeCompletion(mode, messages, { providers: settings.providers, route: usable, getKey, log: (c) => db.calls.add(c) })).text,
       );
+      setUsedSeed(!!seed.trim());
       const sorted = [...res.variants].sort((a, b) => Number(hasErrors(a.issues)) - Number(hasErrors(b.issues)));
       setVariants(sorted);
       if (res.retried) setNote('First drafts broke your rules, so the model got one retry. Flags show what is left.');
@@ -116,7 +135,21 @@ export function Studio({ settings }: { settings: Settings }) {
     }
   }
 
-  async function logPosted(text: string) {
+  function trySample() {
+    setMode('comment');
+    setAuthor(SAMPLE_AUTHOR);
+    setPost(SAMPLE_POST);
+    setSeed('');
+    setVariants(lintVariants(SAMPLE_DRAFTS, settings.voice));
+    setSample(true);
+    setError('');
+    setNote('Sample drafts, made without an AI call. Edit one and watch the style checker react. Add a key in Settings for drafts on real posts.');
+    closeOnboard();
+  }
+
+  async function logPosted(text: string, v: Variant) {
+    if (sample) return setNote('This is a sample. Nothing to log.');
+    await updateSettings((s) => ({ ...s, voice: recordEdit(s.voice, v.text, text, usedSeed, mode === 'comment' ? v.move : undefined) }));
     const p = await findOrCreatePerson(author, profileUrl || undefined);
     const ps = await findOrCreatePost(p.id, post, postUrl || undefined);
     const now = Date.now();
@@ -151,11 +184,32 @@ export function Studio({ settings }: { settings: Settings }) {
 
   function clear() {
     setAuthor(''); setProfileUrl(''); setPostUrl(''); setPost(''); setMyComment(''); setTheirReply('');
-    setVariants([]); setError(''); setNote('');
+    setSeed(''); setVariants([]); setError(''); setNote(''); setSample(false);
   }
 
   return (
     <div className="stack">
+      {onboard && (
+        <div className="onboard">
+          <b>Welcome to touch-base</b>
+          {IS_EXT ? (
+            <ol>
+              <li>Pin it: click the puzzle icon in Chrome's toolbar, then the pin next to touch-base.</li>
+              <li>On LinkedIn, highlight a post's text, right-click, and pick "Draft a comment with touch-base".</li>
+              <li>Pick a draft, edit it, post it yourself, then click "I posted this".</li>
+            </ol>
+          ) : (
+            <ol>
+              <li>Paste a post and the author's name below.</li>
+              <li>Pick a draft, edit it, post it yourself, then click "I posted this".</li>
+            </ol>
+          )}
+          <div className="row">
+            <button className="primary" onClick={trySample}>Try a sample, no key needed</button>
+            <button className="ghost" onClick={closeOnboard}>Got it</button>
+          </div>
+        </div>
+      )}
       <div className="seg">
         <button className={mode === 'comment' ? 'on' : ''} onClick={() => setMode('comment')}>Comment</button>
         <button className={mode === 'reply' ? 'on' : ''} onClick={() => setMode('reply')}>Reply to author</button>
@@ -170,6 +224,11 @@ export function Studio({ settings }: { settings: Settings }) {
       </details>
       <label>Post text<textarea rows={6} value={post} onChange={(e) => setPost(e.target.value)} placeholder={IS_EXT ? 'Highlight the post on LinkedIn, right-click, pick "Draft a comment". Or paste here.' : 'Paste the post text here.'} /></label>
 
+      <label>Your take (optional)
+        <textarea rows={2} value={seed} onChange={(e) => setSeed(e.target.value)}
+          placeholder="Your messy one-line take: an experience, a question, a pushback. touch-base polishes your idea instead of inventing one." />
+      </label>
+
       {mode === 'reply' && (
         <>
           <label>My comment<textarea rows={3} value={myComment} onChange={(e) => setMyComment(e.target.value)} /></label>
@@ -179,7 +238,7 @@ export function Studio({ settings }: { settings: Settings }) {
 
       {person && (
         <div className="status">
-          <b>{person.name}</b> · {person.tier}{person.connected ? ' · connected' : ''}
+          <b>{person.name}</b> · {person.tier}{person.connected ? ' · connected' : ''} · <span className={`warmth ${warmth.stage}`}>{warmth.stage === 'first' ? 'first contact' : warmth.stage}</span>
           {cadence && <> · {cadence.touchesThisMonth}/{settings.rules.maxTouchesPerMonth} touches in 30 days</>}
           {existingPost && <> · this thread: {thread.comments} comment, {thread.replies} replies</>}
         </div>
@@ -189,6 +248,7 @@ export function Studio({ settings }: { settings: Settings }) {
       <div className="row">
         <button className="primary" disabled={busy} onClick={run}>{busy ? 'Drafting…' : blocked ? 'Draft anyway' : 'Draft 3 options'}</button>
         {mode === 'comment' && <button onClick={logLike}>Log a like</button>}
+        {!onboard && <button className="ghost" onClick={trySample}>Try a sample</button>}
         <button className="ghost" onClick={clear}>Clear</button>
       </div>
 
@@ -196,19 +256,26 @@ export function Studio({ settings }: { settings: Settings }) {
       {note && <div className="note">{note}</div>}
 
       {variants.map((v, i) => (
-        <VariantCard key={i} v={v} voice={settings.voice} onPosted={logPosted} />
+        <VariantCard key={`${sample}-${i}-${v.text.slice(0, 12)}`} v={v} label={mode === 'comment' ? MOVE_LABEL[v.move] : ''} sample={sample} voice={settings.voice} onPosted={logPosted} />
       ))}
     </div>
   );
 }
 
-function VariantCard({ v, voice, onPosted }: { v: Variant; voice: VoiceSettings; onPosted: (text: string) => void }) {
+function VariantCard({ v, label, sample, voice, onPosted }: {
+  v: Variant;
+  label: string;
+  sample: boolean;
+  voice: VoiceSettings;
+  onPosted: (text: string, v: Variant) => void;
+}) {
   const [text, setText] = useState(v.text);
   const issues = useMemo(() => lint(text, voice), [text, voice]);
   const [copied, setCopied] = useState(false);
   const words = text.trim().split(/\s+/).filter(Boolean).length;
   return (
     <div className={`card ${hasErrors(issues) ? 'bad' : 'good'}`}>
+      {label && <div className="move">{label}</div>}
       {v.angle && <div className="angle">{v.angle}</div>}
       <textarea rows={5} value={text} onChange={(e) => setText(e.target.value)} />
       <div className="meta">{words} words</div>
@@ -219,8 +286,9 @@ function VariantCard({ v, voice, onPosted }: { v: Variant; voice: VoiceSettings;
       )}
       <div className="row">
         <button onClick={async () => { await copy(text); setCopied(true); }}>{copied ? 'Copied' : 'Copy'}</button>
-        <button className="primary" onClick={() => onPosted(text)}>I posted this</button>
+        <button className="primary" disabled={sample} onClick={() => onPosted(text, v)}>I posted this</button>
       </div>
+      <div className="gut">Before you copy: does this say something only you would say?</div>
     </div>
   );
 }

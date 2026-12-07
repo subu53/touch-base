@@ -2,7 +2,7 @@ import { liveQuery } from 'dexie';
 import { useEffect, useState } from 'react';
 import { db, loadSettings, saveSettings } from '../core/db';
 import { cleanKey, newDeviceKey, seal, unseal, type Sealed } from '../core/vault';
-import type { Settings } from '../core/types';
+import type { ProviderConfig, Settings } from '../core/types';
 
 declare const __SHELL__: 'web' | 'extension';
 export const SHELL = __SHELL__;
@@ -102,3 +102,51 @@ export function ago(ts: number): string {
   if (d === 1) return 'yesterday';
   return `${d} days ago`;
 }
+
+// ---------- provider access (extension only) ----------
+// Provider hosts are optional permissions. Chrome asks the user once per provider, at the moment they save its key.
+
+export const originOf = (p: ProviderConfig) => `${new URL(p.baseUrl).origin}/*`;
+
+export async function hasHost(p: ProviderConfig): Promise<boolean> {
+  if (!IS_EXT || !chrome.permissions) return true;
+  try {
+    return await chrome.permissions.contains({ origins: [originOf(p)] });
+  } catch {
+    return false;
+  }
+}
+
+/** Must run inside a click. Returns false when the user says no. */
+export async function requestHost(p: ProviderConfig): Promise<boolean> {
+  if (!IS_EXT || !chrome.permissions) return true;
+  try {
+    return await chrome.permissions.request({ origins: [originOf(p)] });
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Asks for every provider on a route which has a key. Call it first thing in a click handler:
+ * Chrome only shows the prompt inside a user gesture. Origins already granted resolve at once, with no prompt.
+ * Returns the labels the user refused.
+ */
+export async function ensureRouteAccess(providers: ProviderConfig[], route: string[]): Promise<string[]> {
+  if (!IS_EXT || !chrome.permissions) return [];
+  const withKey = route.map((id) => providers.find((p) => p.id === id)).filter((p): p is ProviderConfig => !!p && !!getKey(p.id));
+  if (!withKey.length) return [];
+  try {
+    const ok = await chrome.permissions.request({ origins: withKey.map(originOf) });
+    if (ok) return [];
+  } catch { /* fall through to a per-provider check */ }
+  const refused: string[] = [];
+  for (const p of withKey) if (!(await hasHost(p))) refused.push(p.label);
+  return refused;
+}
+
+// ---------- small flags kept with the data ----------
+export async function getFlag(key: string): Promise<boolean> {
+  return !!(await db.kv.get(`flag:${key}`))?.value;
+}
+export const setFlag = (key: string, on = true) => db.kv.put({ key: `flag:${key}`, value: on });

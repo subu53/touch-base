@@ -8,6 +8,12 @@ export interface Person {
   tier: Tier;
   connected: boolean;
   notes?: string;
+  /** Human memory: what they are focused on right now. */
+  focus?: string;
+  /** A real detail they shared. */
+  detail?: string;
+  /** Why you respect them. */
+  respect?: string;
   createdAt: number;
 }
 
@@ -38,13 +44,57 @@ export interface Receipt {
   lastUsed?: number;
 }
 
+/** The relational move a comment makes. */
+export type Move = 'experience' | 'question' | 'tension' | 'story';
+
+export interface BankEntry {
+  id: string;
+  text: string;
+  move: Move;
+  tags: string[];
+  /** own = written by the user; edited = an AI draft the user rewrote by 25% or more. */
+  source: 'own' | 'edited';
+  at: number;
+}
+
+/** Measurable writing habits. Short on purpose: it rides in every prompt. */
+export interface VoiceDna {
+  targetWords: number;
+  sentenceWords: number;
+  contractions: 'often' | 'rarely';
+  questions: 'often' | 'rarely';
+  openers: string;
+  habits: string[];
+}
+
+export interface Worldview {
+  building: string;
+  opinions: string;
+  experiences: string;
+}
+
+export interface EditRecord {
+  id: string;
+  generated: string;
+  final: string;
+  changed: number;
+  at: number;
+}
+
 export interface VoiceSettings {
   about: string;
   bannedWords: string[];
   bannedPatterns: string[];
   receipts: Receipt[];
   receiptEvery: number;
+  /** Legacy free-form examples. Moved into the bank on load. */
   samples: string[];
+  dna: VoiceDna | null;
+  worldview: Worldview;
+  bank: BankEntry[];
+  edits: EditRecord[];
+  /** Edits already reviewed by "Refine my voice card". */
+  editsReviewed: number;
 }
 
 export interface RuleSettings {

@@ -2,13 +2,25 @@ import commentTpl from '../../prompts/comment.md?raw';
 import replyTpl from '../../prompts/reply.md?raw';
 import { hasErrors, lint, type LintIssue } from './lint';
 import type { ChatMessage } from './llm/providers';
-import type { Receipt, VoiceSettings } from './types';
+import type { Move, Person, Receipt, VoiceSettings } from './types';
+import { dnaText, personText, pickExamples, worldviewText, type Warmth } from './voice';
+
+export const MOVES: Move[] = ['experience', 'question', 'tension'];
+export const MOVE_LABEL: Record<Move, string> = {
+  experience: 'Extend with experience',
+  question: 'Curious question',
+  tension: 'Respectful tension',
+  story: 'Short story',
+};
 
 export interface Variant {
+  move: Move;
   angle: string;
   text: string;
   issues: LintIssue[];
 }
+
+type RawVariant = { move: Move; angle: string; text: string };
 
 export interface DraftInput {
   mode: 'comment' | 'reply';
@@ -18,6 +30,10 @@ export interface DraftInput {
   theirReply?: string;
   receipt: Receipt | null;
   repliesLeftAfterThis: number;
+  /** The user's own messy take. When set, the model polishes it instead of inventing. */
+  seed?: string;
+  person?: Person;
+  warmth?: Warmth;
 }
 
 export function fill(tpl: string, vars: Record<string, string>): string {
@@ -25,13 +41,26 @@ export function fill(tpl: string, vars: Record<string, string>): string {
 }
 
 export function buildMessages(input: DraftInput, voice: VoiceSettings, feedback = ''): ChatMessage[] {
-  const samples = voice.samples.filter(Boolean).length
-    ? `\nEXAMPLES OF THEIR OWN WRITING (match the voice, never copy):\n${voice.samples.filter(Boolean).map((s) => `- ${s}`).join('\n')}\n`
+  const shots = pickExamples(voice.bank ?? [], `${input.post} ${input.theirReply ?? ''} ${input.seed ?? ''}`, 3);
+  const examples = shots.length
+    ? `\nREAL COMMENTS THEY WROTE (match the voice and rhythm, never copy a line):\n${shots.map((s) => `- [${s.move}] ${s.text}`).join('\n')}\n`
     : '';
+  const dna = dnaText(voice.dna ?? null);
+  const wv = worldviewText(voice.worldview ?? { building: '', opinions: '', experiences: '' });
+  const target = voice.dna?.targetWords ?? 0;
+  const seed = input.seed?.trim() ?? '';
   const vars: Record<string, string> = {
     about: voice.about || 'A professional who comments to build real relationships.',
+    worldview: wv ? `\n${wv}\n` : '',
+    dna: dna ? `\nHOW THEY WRITE (measured from their own comments):\n${dna}\n` : '',
+    warmth: input.warmth?.line ?? 'First contact. Grounded and respectful, no false familiarity.',
+    person: input.person ? personText(input.person) : '',
+    seed: seed
+      ? `\nTHEIR OWN TAKE, IN THEIR WORDS:\n<<<\n${seed}\n>>>\nKeep this idea and their phrasing where it works. Polish it into each move. Do not invent a different point.\n`
+      : '',
+    length_rule: target >= 8 ? `About ${target} words, never more than ${Math.round(target * 1.5)}.` : '25 to 70 words.',
     banned: voice.bannedWords.join(', '),
-    samples,
+    examples,
     author: input.author,
     post: input.post.slice(0, 6000),
     my_comment: input.myComment ?? '',
@@ -52,7 +81,7 @@ export function buildMessages(input: DraftInput, voice: VoiceSettings, feedback 
   ];
 }
 
-export function parseVariants(raw: string): { angle: string; text: string }[] {
+export function parseVariants(raw: string): RawVariant[] {
   const cleaned = raw.replace(/```(?:json)?/g, '');
   const start = cleaned.indexOf('{');
   const end = cleaned.lastIndexOf('}');
@@ -60,13 +89,17 @@ export function parseVariants(raw: string): { angle: string; text: string }[] {
   const data = JSON.parse(cleaned.slice(start, end + 1));
   const list = Array.isArray(data.variants) ? data.variants : [];
   const out = list
-    .map((v: any) => ({ angle: String(v.angle ?? '').trim(), text: String(v.text ?? '').trim() }))
+    .map((v: any, i: number) => ({
+      move: ['experience', 'question', 'tension', 'story'].includes(v.move) ? (v.move as Move) : MOVES[i % 3],
+      angle: String(v.angle ?? '').trim(),
+      text: String(v.text ?? '').trim(),
+    }))
     .filter((v: { text: string }) => v.text.length > 0);
   if (!out.length) throw new Error('Model returned no drafts.');
   return out.slice(0, 3);
 }
 
-export function lintVariants(list: { angle: string; text: string }[], voice: VoiceSettings): Variant[] {
+export function lintVariants(list: RawVariant[], voice: VoiceSettings): Variant[] {
   return list.map((v) => ({ ...v, issues: lint(v.text, voice) }));
 }
 

@@ -4,6 +4,9 @@ import react from '@vitejs/plugin-react';
 import type { Plugin } from 'vite';
 
 import { fileURLToPath } from 'node:url';
+import { readFileSync } from 'node:fs';
+
+const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
 
 const r = (p: string) => fileURLToPath(new URL(p, import.meta.url));
 
@@ -35,7 +38,7 @@ export default defineConfig(({ mode }) => {
     plugins: isExt ? [react()] : [react(), csp()],
     base: isExt ? './' : '/touch-base/',
     publicDir: isExt ? 'public-ext' : 'public',
-    define: { __SHELL__: JSON.stringify(isExt ? 'extension' : 'web') },
+    define: { __SHELL__: JSON.stringify(isExt ? 'extension' : 'web'), __APP_VERSION__: JSON.stringify(pkg.version) },
     build: {
       outDir: isExt ? 'dist-ext' : 'dist',
       emptyOutDir: true,

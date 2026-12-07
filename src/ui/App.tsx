@@ -4,7 +4,10 @@ import type { LlmCall } from '../core/types';
 import { Ledger } from './Ledger';
 import { SettingsView } from './SettingsView';
 import { Studio } from './Studio';
-import { SHELL, useKeys, useLive, useSettings } from './state';
+import { IS_EXT, SHELL, useKeys, useLive, useSettings } from './state';
+
+export const STORE_URL = 'https://chromewebstore.google.com/detail/touch-base/dllbggopefeeoipkkkodkalabkigfmco';
+const isMobile = () => typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
 
 type Tab = 'studio' | 'ledger' | 'usage' | 'settings';
 
@@ -28,6 +31,13 @@ export function App() {
           ))}
         </nav>
       </header>
+      {!IS_EXT && isMobile() && <MobileNote />}
+      {!IS_EXT && !isMobile() && (
+        <div className="banner">
+          Works best as the Chrome extension: highlight a post, right-click, draft.{' '}
+          <a href={`${STORE_URL}?utm_source=webapp&utm_medium=banner&utm_campaign=install`} target="_blank" rel="noreferrer">Add to Chrome</a>
+        </div>
+      )}
       <main>
         {tab === 'studio' && <Studio settings={settings} />}
         {tab === 'ledger' && <Ledger settings={settings} />}
@@ -53,10 +63,11 @@ function Usage() {
     <div className="stack">
       <div className="grid3">
         <div className="stat"><div className="muted">Calls, 24h</div><b>{d.n}</b></div>
+        <div className="stat"><div className="muted">Cost per draft, 30d</div><b>{m.n ? `$${(m.usd / m.n).toFixed(5)}` : 'n/a'}</b></div>
         <div className="stat"><div className="muted">Tokens, 24h</div><b>{(d.tin + d.tout).toLocaleString()}</b></div>
         <div className="stat"><div className="muted">Spend, 30d</div><b>${m.usd.toFixed(4)}</b></div>
       </div>
-      <p className="muted">Spend shows once you enter model prices in Settings.</p>
+      <p className="muted">Costs use the prices under Settings, Model and prices. Starting prices ship with the app. Check them against your provider.</p>
       <table>
         <thead><tr><th>When</th><th>Task</th><th>Model</th><th>Tokens</th><th>ms</th><th></th></tr></thead>
         <tbody>
@@ -72,6 +83,17 @@ function Usage() {
           ))}
         </tbody>
       </table>
+    </div>
+  );
+}
+
+function MobileNote() {
+  const link = `${STORE_URL}?utm_source=webapp&utm_medium=mobile&utm_campaign=install`;
+  const mail = `mailto:?subject=${encodeURIComponent('Install touch-base on my laptop')}&body=${encodeURIComponent(`Open this in Chrome on your computer:\n${link}`)}`;
+  return (
+    <div className="banner">
+      touch-base is a Chrome extension for desktop. Send yourself the link for later.{' '}
+      <a href={mail}>Email me the link</a>
     </div>
   );
 }
